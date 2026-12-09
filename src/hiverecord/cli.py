@@ -252,7 +252,10 @@ def cmd_health(args) -> None:
     from .client import Client
     from .keys import SigningKey
     url = os.environ.get("HIVE_URL") or "http://127.0.0.1:8470"
-    _out(Client(url, os.environ.get("HIVE_ID", ""), SigningKey(b"\0" * 32)).health())
+    h = Client(url, os.environ.get("HIVE_ID", ""), SigningKey(b"\0" * 32)).health()
+    _out(h)
+    if h.get("status") != "ok":         # e.g. 503: the gateway can't use its database
+        sys.exit(1)
 
 
 def cmd_export(args) -> None:

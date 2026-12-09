@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import psycopg
@@ -349,6 +350,118 @@ def test_registry_mismatch_refuses_pins(hive, fx, tmp_path):
                                      "refs": [{"rel": "order", "pin": fx.pin("order-1")}],
                                      "data": {"title": "T"}})
         assert r.status_code == 201
+
+
+# --------------------------------------------------------------------------- #
+# a lost database connection (the gateway reconnects; health tells)
+# --------------------------------------------------------------------------- #
+def _kill_backend(pg, gw: Gateway) -> None:
+    """Terminate the gateway's server process, as a Postgres restart or a dropped link would."""
+    pid = gw.store.conn.info.backend_pid
+    with psycopg.connect(pg.superuser_url, autocommit=True) as conn:
+        assert conn.execute("SELECT pg_terminate_backend(%s)", (pid,)).fetchone()[0]
+
+
+def _set_login(pg, role: str, can: bool) -> None:
+    with psycopg.connect(pg.superuser_url, autocommit=True) as conn:
+        conn.execute(f"ALTER ROLE {role} {'LOGIN' if can else 'NOLOGIN'}")
+
+
+def _positions(hive) -> list[int]:
+    return [loads(line)["position"] for line in db_log(hive.urls["reader"]).splitlines()]
+
+
+def test_write_after_the_connection_dropped_succeeds(pg, hive):
+    with hive.client() as tc:
+        _kill_backend(pg, hive.gw)
+        r = post(hive, tc, "coord", _worker_task_request(hive, 1))
+        assert r.status_code == 201, r.json()
+        _kill_backend(pg, hive.gw)
+        # reads are served from the fold; health uses the database, notices and reconnects
+        assert get(hive, tc, "coord", "/v1/events?type=project.opened").json()["events"][0]["data"]["project"] == "p1"
+        h = tc.get("/v1/health")
+        assert h.status_code == 200 and h.json()["status"] == "ok"
+        assert post(hive, tc, "coord", _worker_task_request(hive, 2)).status_code == 201
+    assert _positions(hive) == list(range(1, hive.gw.engine.head + 1))
+    assert db_log(hive.urls["reader"]) == b"".join(dumps(e) + b"\n" for e in hive.gw.engine.events)
+
+
+def test_append_that_lost_its_connection_mid_transaction_is_retried_once(pg, hive, monkeypatch):
+    """The connection dies after the gate folded the request in memory: the transaction
+    is rolled back, the fold is reloaded, and the same request is gated again."""
+    store = hive.gw.store
+    real_insert = store.insert
+    calls = []
+
+    def dying_insert(events):
+        calls.append([e["position"] for e, _ in events])
+        if len(calls) == 1:
+            _kill_backend(pg, hive.gw)
+        return real_insert(events)
+
+    monkeypatch.setattr(store, "insert", dying_insert)
+    head = hive.gw.engine.head
+    req = _worker_task_request(hive, 7, key="once")
+    with hive.client() as tc:
+        r = post(hive, tc, "coord", req)
+        assert r.status_code == 201, r.json()
+        assert calls == [[head + 1], [head + 1]]             # the same position, on a new connection
+        assert r.json()["event"]["position"] == head + 1
+        again = post(hive, tc, "coord", req)                  # the idempotency key was used once
+        assert again.status_code == 200 and again.json()["event"]["event_id"] == r.json()["event"]["event_id"]
+    assert _positions(hive) == list(range(1, head + 2))
+    log = [loads(line) for line in db_log(hive.urls["reader"]).splitlines()]
+    assert sum(e.get("idempotency_key") == "once" for e in log) == 1
+
+
+def test_a_commit_that_went_through_is_not_repeated(hive, monkeypatch):
+    """The connection is lost after COMMIT reached the server: the reload finds the
+    event, which is returned without a second append."""
+    store = hive.gw.store
+    real_tx = store.append_tx
+    calls = []
+
+    @contextmanager
+    def lost_ack():
+        with real_tx() as got:
+            yield got
+        calls.append(1)
+        if len(calls) == 1:
+            store.conn.close()
+            raise psycopg.OperationalError("consuming input failed: server closed the connection unexpectedly")
+
+    monkeypatch.setattr(store, "append_tx", lost_ack)
+    head = hive.gw.engine.head
+    with hive.client() as tc:
+        r = post(hive, tc, "coord", _worker_task_request(hive, 8))
+        assert r.status_code == 201, r.json()
+    assert calls == [1]
+    assert _positions(hive) == list(range(1, head + 2))
+    assert hive.gw.engine.events[-1]["event_id"] == r.json()["event"]["event_id"]
+
+
+def test_health_is_503_while_the_database_is_unusable(pg, hive):
+    role = hive.roles.gateway
+    head = hive.gw.engine.head
+    with hive.client() as tc:
+        try:
+            _set_login(pg, role, False)
+            _kill_backend(pg, hive.gw)
+            h = tc.get("/v1/health")
+            assert h.status_code == 503 and h.json()["status"] == "unavailable", h.json()
+            assert "database" in h.json()["reason"]
+            r = post(hive, tc, "coord", _worker_task_request(hive, 9))
+            assert r.status_code == 503 and r.json()["retryable"] is True
+            assert get(hive, tc, "coord", "/v1/events").status_code == 503
+            assert hive.gw.engine.head == head or hive.gw.stale
+        finally:
+            _set_login(pg, role, True)
+        # back: the next health reconnects and reloads; the same request is recorded once
+        assert tc.get("/v1/health").status_code == 200
+        assert not hive.gw.stale and hive.gw.engine.head == head
+        r = post(hive, tc, "coord", _worker_task_request(hive, 9))
+        assert r.status_code == 201 and r.json()["event"]["position"] == head + 1
+    assert _positions(hive) == list(range(1, head + 2))
 
 
 # --------------------------------------------------------------------------- #
