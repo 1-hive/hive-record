@@ -24,6 +24,16 @@ def test_core_and_1hive_load():
     assert set(core.rules) < set(proto.rules) < set(one.rules) and not proto.rules["task.created"].require_goal
 
 
+def test_task_noted_is_the_same_in_both_profiles():
+    """A8: a note to a task's owner, from whoever directs the work, in every state with an owner."""
+    for profile in ("1-hive", "proto-hive"):
+        r = load_policy(POLICY, profile).rules["task.noted"]
+        assert r.classes == {"chief_of_staff", "operator", "coordinator"} and r.relation is None
+        assert set(r.frm) == {"assigned", "in_progress", "blocked", "in_review"} and r.to == "same"
+        assert r.required == () and r.allowed == ("context",) and r.effects == ("record_note",)
+    assert "task.noted" not in load_policy(POLICY, "core").rules
+
+
 def test_one_rule_and_one_schema_per_type():
     for profile in ("core", "1-hive", "proto-hive"):
         p = load_policy(POLICY, profile)

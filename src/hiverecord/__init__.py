@@ -4,4 +4,4 @@
 An append-only, signed, policy-gated event log behind a single gateway. See SPEC.md.
 """
 
-__version__ = "1.5.1"
+__version__ = "1.6.0"
