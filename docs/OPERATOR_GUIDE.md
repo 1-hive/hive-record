@@ -71,6 +71,8 @@ hive gateway --db-url postgresql://myhive_gateway:…@127.0.0.1:5432/myhive \
 
 On every start the gateway appends `gateway.started`, recording its version, source commit and registry digest. Bind to loopback or a Unix socket; put TLS in front if you expose it. Run it as a service (e.g. a systemd user unit) with `Restart=on-failure`.
 
+If its database connection drops (a Postgres restart, a network blip), the gateway reconnects and retries the write once (§18, A8). Point a watchdog at `GET /v1/health` (or `hive health`, which exits 1 unless the status is `ok`): it reads the database on every call and returns `503` while the gateway can't, so "up but unable to record" is visible from outside.
+
 ## 6. Use it
 
 Clients read their configuration from the environment:
@@ -101,6 +103,8 @@ For task events, `hive emit` reads the task first and sends its revision as `exp
    ```
 
 Each step is an event in the log.
+
+**Moving to a new amendment.** A hive gets a profile's new events only after an operator records `hive.policy_changed` to a policy pinned at the amendment's tag. Upgrade and restart the gateway first: a policy that needs newer code is refused (`POLICY_INVALID`, recorded) and nothing changes. For example, A8 (`task.noted`): run `hiverecord` 1.6.0, then pin `policy` at `spec-v1.0-a8` (`hive-pin mint hive-record policy --commit spec-v1.0-a8`) and record the change with the same `profile` as before.
 
 ## Exceptions (§12.6)
 
@@ -163,5 +167,6 @@ Scratch containers run on tmpfs with `--rm`, so `down` leaves nothing behind.
 | `PIN_UNAVAILABLE` | The remote is down (retry), or `registry_mismatch` (see "Changing the registry"). |
 | `STALE_REVISION` | Someone changed the task since you read it. Re-read and decide again. |
 | `STALE_GENERATION` | The log was restored, or your `basis` is beyond the head. |
+| `503` with `status: unavailable` | The gateway can't use its database, even after reconnecting. Nothing to fix in the request: check Postgres, then send the same request with the same idempotency key. |
 | `UNKNOWN_CAUSE` | `cause.event` names no event of this hive, or one beyond your `basis`: you can only cite what you had seen. |
 | The gateway won't start | The log is empty (run `hive init`), or a pinned policy tree can't be materialized (check the registry and the remote). |

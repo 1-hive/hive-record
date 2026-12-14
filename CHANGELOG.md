@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.6.0] — 2026-12-09
+
+Amendment A8 (SPEC §18, §19.3, §24.5, §25, §27, §28, Appendix D).
+
+- **`task.noted`:** the chief of staff, an operator or a coordinator sends a note to a task's owner: `message` (1–4000 characters), optional pin(`context`), in `assigned`, `in_progress`, `blocked` or `in_review`, with no state change. The fold counts notes (`ext.notes`) and records the last one (`ext.last_note` {position, by, at}); the text stays in the event. Delivered by the owner's runtime, like `task.nudged`. In the `1-hive` profile 1.3.0 and the `proto-hive` profile 1.2.0; new effect `record_note`. Found in the proto-hive, where 22 of 26 cancellations were re-files (`<id>-v2`) made only to deliver a message. New fixture `1-hive/notes`; `proto-hive/happy-path` carries a note; every fixture rebuilt for the new policy pin.
+- **The gateway survives a lost database connection.** It used one connection for its lifetime and never reconnected, so after a drop every write failed until a restart (27.5 hours on the proto-hive). Now an append that fails with a connection error reconnects, reloads the fold from the table and runs once more; an append whose COMMIT went through before the connection died is found in the table and returned, not repeated. Positions stay gapless and an idempotency key is used once. If the database stays unusable, writes and reads get a JSON `503` (`status: unavailable`), not a 500. The connection gets libpq keepalives and a connect timeout unless the URL sets them. The SSE stream sends only events the table has.
+- **`GET /v1/health` reads the database** (generation and head, inside a transaction, reconnecting once) and returns `503` when it can't, so a watchdog can detect a gateway that is up but can't record. `hive health` exits 1 unless the status is `ok`.
+- Tests (`test_pg.py`): a write after the gateway's server process is killed (`pg_terminate_backend`), a connection lost mid-append, a lost COMMIT acknowledgement, and health and writes during an outage (the gateway role unable to log in) and after it.
+
+**Rollout:** upgrade the gateway to 1.6.0 and restart it (no database migration). Then, for `task.noted`, an operator records `hive.policy_changed` to the policy pinned at `spec-v1.0-a8` with the hive's current profile (`deploy/apply-policy.sh` in the 1-hive and proto-hive deploy repositories, with `HIVE_RECORD_REF=v1.6.0` or `spec-v1.0-a8`: the same commit). Doing it in the other order is refused (`POLICY_INVALID`) and changes nothing. Once the hive is on the new policy, a gateway older than 1.6.0 can't load its log.
+
 ## [1.5.1] — 2026-11-18
 
 `hive emit` names the model that wrote a question, report, result or review (A7) when the hive's profile takes it (`1-hive` ≥ 1.2.0, `proto-hive` ≥ 1.1.0, from the gateway's health; never sent to an older one): `--model`; else the last assistant message in `HIVE_MODEL_STREAM`, a JSON-lines log of the agent's model messages in Claude Code's `stream-json` format (a harness writes a message before it runs the commands it calls, so that is the message that ran `hive emit`); else `HIVE_MODEL`, the model the agent's harness was started with. Nothing when none says; `--model ""` sends none; an `ext.model` given in `--data` is kept. Tests in `test_cli.py` and `test_cli_offline.py`.

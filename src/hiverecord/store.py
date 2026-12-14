@@ -6,12 +6,13 @@ from __future__ import annotations
 import re
 import secrets
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from importlib import resources
 
 import psycopg
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
 
 from .canonical import digest, dumps, loads, sha256_hex
 from .engine import request_of
@@ -92,25 +93,69 @@ INSERT = ("INSERT INTO events (position, event_id, recorded_at, type, actor_id, 
           "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)")
 
 
+# Errors that mean the connection (or the transaction on it) was lost or aborted.
+# A transaction that raised one of these was rolled back, unless the error came
+# from COMMIT itself, in which case it may or may not have committed: callers
+# check the table before retrying (see Gateway._commit).
+CONNECTION_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
+
+# libpq defaults for the gateway's long-lived connection, used unless the URL
+# sets them: fail a connect in 10 s, and notice a silently dead peer in about
+# a minute and a half instead of hanging on it.
+CONNECT_DEFAULTS = {"connect_timeout": "10", "keepalives": "1", "keepalives_idle": "30",
+                    "keepalives_interval": "10", "keepalives_count": "6"}
+
+
 class PgStore:
-    """One connection, used under the gateway's lock."""
+    """One connection, used under the gateway's lock. A connection that was lost
+    is replaced on the next use (``ensure``) or on ``reconnect``."""
 
     def __init__(self, url: str) -> None:
         self.url = url
-        self.conn = psycopg.connect(url)
+        self.conn = self._connect()
+
+    def _connect(self) -> psycopg.Connection:
+        given = conninfo_to_dict(self.url)
+        extra = {k: v for k, v in CONNECT_DEFAULTS.items() if k not in given}
+        return psycopg.connect(self.url, **extra)
 
     def close(self) -> None:
         self.conn.close()
 
+    @property
+    def usable(self) -> bool:
+        return not (self.conn.closed or self.conn.broken)
+
+    def reconnect(self) -> None:
+        """Drop the current connection, whatever its state, and open a new one."""
+        with suppress(Exception):
+            self.conn.close()
+        self.conn = self._connect()
+
+    def ensure(self) -> None:
+        """Reconnect if the connection is known to be closed or broken."""
+        if not self.usable:
+            self.reconnect()
+
     def meta(self) -> dict[str, str]:
+        self.ensure()
         with self.conn.transaction():
             return dict(self.conn.execute("SELECT key, value FROM hive_meta").fetchall())
 
     def generation(self) -> str | None:
         return self.meta().get("generation")
 
+    def ping(self) -> tuple[str | None, int]:
+        """A read inside a transaction, as every append does: (generation, head)."""
+        self.ensure()
+        with self.conn.transaction():
+            gen = self.conn.execute("SELECT value FROM hive_meta WHERE key = 'generation'").fetchone()
+            head = self.conn.execute("SELECT coalesce(max(position), 0) FROM events").fetchone()[0]
+        return (gen[0] if gen else None, head)
+
     def load(self, after: int = 0) -> list[dict]:
         """Events after ``after``, each checked against its stored digest."""
+        self.ensure()
         out = []
         with self.conn.transaction():
             cur = self.conn.execute(
@@ -125,6 +170,7 @@ class PgStore:
     @contextmanager
     def append_tx(self) -> Iterator[tuple[str | None, int]]:
         """A transaction holding the advisory lock. Yields (generation, head)."""
+        self.ensure()
         with self.conn.transaction():
             self.conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_KEY,))
             gen = self.conn.execute("SELECT value FROM hive_meta WHERE key = 'generation'").fetchone()

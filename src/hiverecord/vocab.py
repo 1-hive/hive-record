@@ -585,6 +585,14 @@ def e_count_nudge(ctx: Ctx) -> None:
     _task_ext(ctx.entity)["nudges_since_activity"] += 1
 
 
+def e_record_note(ctx: Ctx) -> None:
+    """A8: count notes to the owner and say where the last one is. The text stays in
+    the event. Set only by a note, so the fold of a log without notes is unchanged."""
+    ext = _task_ext(ctx.entity)
+    ext["notes"] = ext.get("notes", 0) + 1
+    ext["last_note"] = {"position": _pos(ctx), "by": ctx.actor["id"], "at": _at(ctx)}
+
+
 def e_reset_nudges(ctx: Ctx) -> None:
     if "ext" in ctx.entity and "nudges_since_activity" in ctx.entity["ext"]:
         ctx.entity["ext"]["nudges_since_activity"] = 0
@@ -688,6 +696,7 @@ EFFECTS: dict[str, tuple[str, Any]] = {
     "increment_attempt": ("ext", e_increment_attempt),
     "count_nudge": ("ext", e_count_nudge),
     "reset_nudges": ("ext", e_reset_nudges),
+    "record_note": ("ext", e_record_note),
     "add_cost": ("ext", e_add_cost),
     "open_escalation": ("ext", e_open_escalation),
     "close_escalation": ("ext", e_close_escalation),

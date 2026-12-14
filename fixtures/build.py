@@ -754,6 +754,9 @@ def proto_happy_path(fx: FixtureRepo) -> Scenario:
     s.req("w1", "task.accepted", task="t1", fields={"cause": {"event": s.last_id()}})
     s.snapshot()
     s.req("sup", "task.nudged", task="t1", data={"reason": "no check-in for 40 minutes"})
+    # A8: the chief of staff passes a message on to the owner, without cancelling and re-filing the task
+    s.req("cos", "task.noted", task="t1", data={"message": "Ben says: target the v2 API, not v1."},
+          fields={"cause": {"external": "telegram:-5437945421/10601"}})
     # A7: the model that wrote a question, report, result or review; an empty one is refused
     ask = {"needs": "decision", "reason": "Which API?"}
     s.req("w1", "task.blocked", task="t1", data={**ask, "ext": {"model": ""}}, refs=[("question", "question-1")],
@@ -831,6 +834,47 @@ def reassign_restart(fx: FixtureRepo) -> Scenario:
     s.req("sup", "task.closed", task="t1", expect="NOT_AUTHORIZED")
     s.req("sup", "task.cancelled", task="t1", data={"reason": "x"}, expect="NOT_AUTHORIZED")
     s.req("w2", "task.accepted", task="t1")
+    return s
+
+
+def notes(fx: FixtureRepo) -> Scenario:
+    """Amendment A8: the chief of staff, an operator or a coordinator sends a note to a task's owner, in
+    every state in which the task has one (assigned, in_progress, blocked, in_review), with no state change.
+    No one else may, and a task without an owner takes none."""
+    s = Scenario(fx, profile="1-hive")
+    hive1_setup(s)
+    active_goal(s)
+    s.req("cos", "task.created", task="t1", goal="g1", data={"title": "Build it", "project": "p1"},
+          refs=[("order", "order-1")])
+    s.req("cos", "task.noted", task="t1", data={"message": "Nobody owns this yet"}, expect="ILLEGAL_TRANSITION")
+    s.req("cos", "task.assigned", task="t1", data={"to": "w1", "ext": LEASE})
+    s.req("cos", "task.noted", task="t1", data={"message": "Use the v2 API; the operator decided."})  # assigned
+    s.req("w1", "task.accepted", task="t1")
+    s.req("op", "task.noted", task="t1", data={"message": "Also cover the CLI; details attached."},
+          refs=[("context", "context-1")], fields={"cause": {"external": "telegram:-1/77"}})
+    s.req("coord", "task.noted", task="t1", data={"message": "Rebase on main first."}, rev=s.task("t1")["revision"])
+    s.snapshot()
+    s.req("w1", "task.noted", task="t1", data={"message": "x"}, expect="NOT_AUTHORIZED")      # not the owner's
+    s.req("sup", "task.noted", task="t1", data={"message": "x"}, expect="NOT_AUTHORIZED")     # supervisor nudges
+    s.req("cos", "task.noted", task="t1", data={}, expect="SCHEMA_INVALID")
+    s.req("cos", "task.noted", task="t1", data={"message": ""}, expect="SCHEMA_INVALID")
+    s.req("cos", "task.noted", task="t1", data={"message": "x" * 4001}, expect="SCHEMA_INVALID")
+    s.req("cos", "task.noted", task="t1", data={"message": "x"}, refs=[("diagnosis", "diagnosis-1")],
+          expect="REF_NOT_ALLOWED")
+    s.req("cos", "task.noted", task="nope", data={"message": "x"}, expect="UNKNOWN_TASK")
+    s.req("cos", "task.noted", task="t1", data={"message": "y" * 4000})
+    s.req("w1", "task.blocked", task="t1", data={"needs": "decision", "reason": "Which API?"},
+          refs=[("question", "question-1")])
+    s.req("cos", "task.noted", task="t1", data={"message": "The operator is deciding; keep the rest going."})
+    s.req("cos", "task.answered", task="t1", data={"note": "Use v2"}, refs=[("answer", "answer-1")])
+    s.req("w1", "task.unblocked", task="t1")
+    s.req("w1", "task.result_posted", task="t1", refs=[("result", "result-1")])
+    s.req("cos", "task.noted", task="t1", data={"message": "The reviewer starts in an hour."})     # in_review
+    s.snapshot()
+    s.req("op", "review.recorded", task="t1", data={"verdict": "passed", "result_event": s.result_event("t1")},
+          refs=[("review", "review-1")])
+    s.req("cos", "task.closed", task="t1", rev=s.task("t1")["revision"])
+    s.req("cos", "task.noted", task="t1", data={"message": "Thanks"}, expect="ILLEGAL_TRANSITION")
     return s
 
 
@@ -970,6 +1014,7 @@ SCENARIOS = {
     "1-hive/escalations": escalations,
     "1-hive/reassign-restart": reassign_restart,
     "1-hive/budget": budget,
+    "1-hive/notes": notes,
     "1-hive/refusals": hive1_refusals,
     "1-hive/code-refs": code_refs,
 }

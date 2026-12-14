@@ -155,7 +155,7 @@
       },
       "escalation": null,
       "goal_pin": {
-        "commit_oid": "sha1:374046fa83d1a5fd32f7824ad4fe9ad2bdfdad2f",
+        "commit_oid": "sha1:759503613bdd16aa10429cca317df28056d63b1f",
         "content_digest": "sha256:50260a857561cd0c749118bf0a7183230a8c6056d12f3c92c00dd3a02c34fc1d",
         "kind": "file",
         "mode": "100644",
@@ -189,7 +189,7 @@
       },
       "escalation": null,
       "goal_pin": {
-        "commit_oid": "sha1:374046fa83d1a5fd32f7824ad4fe9ad2bdfdad2f",
+        "commit_oid": "sha1:759503613bdd16aa10429cca317df28056d63b1f",
         "content_digest": "sha256:373528f3a270e62368346334994314a8fdffa6af384eb5195ca43bdfbcfe535f",
         "kind": "file",
         "mode": "100644",
@@ -228,10 +228,10 @@
     "hive": "fixture",
     "mode": "authoritative",
     "policy": {
-      "commit_oid": "sha1:374046fa83d1a5fd32f7824ad4fe9ad2bdfdad2f",
-      "content_digest": "sha256:78503bfbbe662a732a37dfaf113a7b2b67237e0f6f8bfc0ebca5f376e7762afc",
+      "commit_oid": "sha1:759503613bdd16aa10429cca317df28056d63b1f",
+      "content_digest": "sha256:22e0e2b55bbee5214d2700699b26d9a6ba37565e1a57bf439b0160a8a41fcb49",
       "kind": "tree",
-      "object_oid": "sha1:b17b55a5be289494a84c6cb3bba8c83c11380c48",
+      "object_oid": "sha1:7463fac1a3eb7641f9647755f23e41ee4e96b756",
       "path": "policy",
       "repository": "fixture",
       "version": 1
@@ -264,7 +264,7 @@
       },
       "proposer": "cos",
       "rationale": {
-        "commit_oid": "sha1:374046fa83d1a5fd32f7824ad4fe9ad2bdfdad2f",
+        "commit_oid": "sha1:759503613bdd16aa10429cca317df28056d63b1f",
         "content_digest": "sha256:fa23cb30030c51b82f1efec154d0ad21a2f2408a551dd3af5a2c3c8173f5d210",
         "kind": "file",
         "mode": "100644",
@@ -297,7 +297,7 @@
         "refs": [
           {
             "pin": {
-              "commit_oid": "sha1:374046fa83d1a5fd32f7824ad4fe9ad2bdfdad2f",
+              "commit_oid": "sha1:759503613bdd16aa10429cca317df28056d63b1f",
               "content_digest": "sha256:0feb5a0846f86edf9a6dd43c5af85bcd9f174f14c99fdd599d52c8cd67dd7f53",
               "kind": "file",
               "mode": "100644",
@@ -335,7 +335,7 @@
         "refs": [
           {
             "pin": {
-              "commit_oid": "sha1:374046fa83d1a5fd32f7824ad4fe9ad2bdfdad2f",
+              "commit_oid": "sha1:759503613bdd16aa10429cca317df28056d63b1f",
               "content_digest": "sha256:0feb5a0846f86edf9a6dd43c5af85bcd9f174f14c99fdd599d52c8cd67dd7f53",
               "kind": "file",
               "mode": "100644",
@@ -373,7 +373,7 @@
         "refs": [
           {
             "pin": {
-              "commit_oid": "sha1:374046fa83d1a5fd32f7824ad4fe9ad2bdfdad2f",
+              "commit_oid": "sha1:759503613bdd16aa10429cca317df28056d63b1f",
               "content_digest": "sha256:0feb5a0846f86edf9a6dd43c5af85bcd9f174f14c99fdd599d52c8cd67dd7f53",
               "kind": "file",
               "mode": "100644",
@@ -447,7 +447,7 @@
       },
       "latest_review": null,
       "order": {
-        "commit_oid": "sha1:374046fa83d1a5fd32f7824ad4fe9ad2bdfdad2f",
+        "commit_oid": "sha1:759503613bdd16aa10429cca317df28056d63b1f",
         "content_digest": "sha256:0feb5a0846f86edf9a6dd43c5af85bcd9f174f14c99fdd599d52c8cd67dd7f53",
         "kind": "file",
         "mode": "100644",

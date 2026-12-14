@@ -28,7 +28,7 @@ def test_all_fixtures_present():
     for n in ("happy-path", "review-loop", "stale-review", "block-answer", "reassign", "policy-change",
               "mirror-mode", "mode-flip", "exception", "refusals", "routing", "cause"):
         assert f"core/{n}" in names
-    for n in ("goal-happy-path", "proposals", "escalations", "reassign-restart", "budget", "refusals"):
+    for n in ("goal-happy-path", "proposals", "escalations", "reassign-restart", "budget", "refusals", "notes"):
         assert f"1-hive/{n}" in names
     assert "proto-hive/happy-path" in names
 

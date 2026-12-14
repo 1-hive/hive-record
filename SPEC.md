@@ -634,6 +634,7 @@ A request MAY carry `cause`: what the actor was responding to. It is an object w
 - **`hive_meta` table:** the hive id and the generation (§17.3). Only `hive_admin` writes it.
 - **Restore:** as `hive_admin`, replace the tables with a canonical JSONL export (`hive restore`) and set a new generation. Events after the export are lost. Operators SHOULD run the log with WAL archiving if that matters.
 - **Gateway process.** The gateway keeps the fold in memory. Before each gate-and-append it takes the advisory lock and compares the stored generation and head with its own; if either differs (a restore, or another gateway process), it reloads from the table first.
+- **Lost connection (A8).** If the database connection fails during a gate-and-append, the gateway reconnects, reloads the fold from the table and gates the request once more. That is safe because a transaction that failed before COMMIT was rolled back: the retry gets the same positions and sees the same idempotency keys. If the failure came from COMMIT itself and the events are in the table, they are returned without a second append. If the database is still unusable, the write gets `503 {"status":"unavailable","retryable":true}` (not recorded), and sending the same request with the same idempotency key later is safe (§17.1). Reads are refused with `503` while the fold may hold events the table doesn't.
 - **Gateway events.** Events whose actor is the gateway use the reserved actor `{"id": "gateway", "class": "gateway"}`, `basis` = the head before them and `idempotency_key` = `gateway:<position>`.
 
 ## 19. HTTP API (v1)
@@ -667,6 +668,8 @@ A read carrying an `X-Hive-Generation` that isn't current gets `409 STALE_GENERA
 ### 19.3 Health
 
 `GET /v1/health` (no authentication) → `{status, hive, head, generation, profile, policy_version, gateway_version}`.
+
+Since A8, health reads the database inside a transaction (the generation and the head, as an append does), reconnecting once if the connection was lost and reloading the fold if the table moved. It returns `200` with `status: ok` only when that read succeeds, and `503` with `status: unavailable` and a `reason` when it doesn't, so a watchdog can tell a gateway that is up from one that can record. `hive health` exits non-zero unless the status is `ok`.
 
 On every start, the gateway appends `gateway.started` with its version and source commit before admitting any request. This makes it possible to tell which implementation made each decision.
 
@@ -830,9 +833,12 @@ To re-verify an applied event, check that the event before it is a signed `propo
 | Type | Classes; relation | From → To | Data / refs | Conditions |
 |---|---|---|---|---|
 | `task.nudged` | supervisor | assigned, in_progress, blocked, in_review → same | `reason`; optional `message` (≤2000); optional pin(diagnosis) | — |
+| `task.noted` | chief_of_staff, operator, coordinator | assigned, in_progress, blocked, in_review → same | `message` (1–4000); optional pin(context) | — |
 | `task.restarted` | supervisor | assigned, in_progress, blocked → same | `reason`; pin(context); optional pin(diagnosis) | — |
 | `task.escalated` | supervisor, chief_of_staff, worker, reviewer; owner | open → same | `to` ∈ {chief_of_staff, operator}; `code` ∈ {repeated_failure, stuck, review_loop, question, other}; `reason`; optional pin(diagnosis) | — |
 | `task.escalation_resolved` | chief_of_staff, operator | same → same | `resolution` | `is_escalated` |
+
+**Notes to the owner (A8).** `task.noted` is how whoever directs the work tells the agent working a task something: a decision, a correction, a changed priority. It is not supervision: a nudge is the supervisor's liveness signal and counts towards restarts; a note carries an instruction and counts nothing but itself (`ext.notes`, `ext.last_note`, §25.3). It is legal in exactly the states where the task has an owner, and changes neither the state nor the owner, so the task keeps its history, attempts and reviews. Like a nudge, it is delivered by the owner's runtime, which reads the `task.noted` events on the tasks its actor owns and passes the `message` on; it is not an inbox item (the inbox is per class, §16.2). A longer text goes in a pinned `context` document; the `message` then says what it is. Like every event on a task, a note raises the task's revision (§17.4), so an owner that acts with `expected_revision` re-reads the task, and sees the note, first.
 
 ### 24.6 Amendments to core rules
 
@@ -885,6 +891,7 @@ The reviewer reviews `base..code` from the record: exactly the task's change, in
 - `init_task_ext` (which also records `ext.repos` when the request gives it), `set_lease` (which also sets `ext.attempt` to 1);
 - `increment_attempt` (on `task.restarted`; also counts `restarts`);
 - `count_nudge`, and `reset_nudges`, the profile's `on_touch` hook;
+- `record_note` (A8, on `task.noted`): adds 1 to `ext.notes` and sets `ext.last_note`;
 - `add_cost` (to the task, and `usd_micros` and `tokens` to its goal);
 - `open_escalation`, `close_escalation`, which is also the profile's `on_terminal` hook: reaching a terminal state closes the escalation.
 
@@ -894,7 +901,7 @@ Goal status changes are the rules' `to` states.
 
 - **goal:** `id`, `project`, `status`, `status_since`, `title`, `objective`, `relevance`, `budget`, `goal_pin`, `proposed_by`, `proposed_at`, `approved_at`, `outcome`, `summary` (pin), `spent` {usd_micros, tokens} (sum of task cost), `escalation`, `violations`.
 - **proposal:** `id`, `proposer`, `approver_class`, `proposed`, `rationale` (pin), `status`, `status_since`, `submitted_at`, `decided_by`, `decided_at`, `reason`.
-- **task.ext:** `kind`, `reviews_task`, `repos` (only when the order gave it), `lease`, `attempt`, `nudges_since_activity`, `restarts`, `spent` {usd_micros, tokens, wall_clock_seconds}, `escalation`. Tasks created before the profile was pinned get these fields from their first extension effect.
+- **task.ext:** `kind`, `reviews_task`, `repos` (only when the order gave it), `lease`, `attempt`, `nudges_since_activity`, `restarts`, `spent` {usd_micros, tokens, wall_clock_seconds}, `escalation`, and, from a task's first note (A8), `notes` (a count) and `last_note` {position, by, at} (the text stays in the event). Tasks created before the profile was pinned get these fields from their first extension effect.
 - **escalation:** {to, code, reason, diagnosis (pin), by, position} or null.
 
 Wall-clock spend depends on `now`, so projections compute it. The fold doesn't store it.
@@ -922,7 +929,7 @@ The core inbox's operator items move to the chief of staff: in this profile, hum
 
 ## 27. `1-hive` fixtures and tests
 
-**Fixtures** (`fixtures/1-hive/`): `goal-happy-path` (goal → tasks → independent review task → close → goal completed → accepted), `proposals`, `escalations`, `reassign-restart`, `budget`, `refusals` (one per reachable extension code), `code-refs` (amendment A3: missing, out-of-scope and invalid code and base refs, a base that is not an ancestor, and a repeated non-repeatable rel).
+**Fixtures** (`fixtures/1-hive/`): `goal-happy-path` (goal → tasks → independent review task → close → goal completed → accepted), `proposals`, `escalations`, `reassign-restart`, `budget`, `refusals` (one per reachable extension code), `code-refs` (amendment A3: missing, out-of-scope and invalid code and base refs, a base that is not an ancestor, and a repeated non-repeatable rel), `notes` (amendment A8: notes from the chief of staff, an operator and a coordinator in every state with an owner, and the refusals below).
 
 **Deliberate-failure cases**, in addition to the core ones:
 - a task under a non-active goal;
@@ -934,7 +941,8 @@ The core inbox's operator items move to the chief of staff: in this profile, hum
 - a review task assigned to the author;
 - approving twice, or by the wrong class;
 - an approval after state moved on;
-- a nested proposal.
+- a nested proposal;
+- a note from a worker or the supervisor, to a task with no owner or a closed one, or with an empty, missing or over-long message (A8).
 
 **Property tests:** the core properties (§22.3), plus "every task's goal was `active` at its creation" (in mirror mode: for every `task.created` without an illegal verdict).
 
@@ -952,6 +960,7 @@ Normative only for hives that pin the `proto-hive` profile. Added for Ben Goertz
 - **Dropped:** the `goal` entity and every `goal.*` event; `require_goal` and `goal_active` on `task.created`; `project_has_no_open_goals` on `project.closed`; the `goal` and `summary` rels; the goal codes and `BUDGET_RAISE_REQUIRES_OPERATOR`; the goal inbox items. A request carrying `goal` is refused (`SCHEMA_INVALID`), as under the core.
 - **Where the goal went:** into the order. An order under this profile states the task's goal, acceptance criteria and relevance line (Ben's *WorkOrder*: `goal`, `criteria_ref`, `remains_useless_if`). Cost is tracked per task (`ext.spent`); no budget is enforced.
 - **Models (A7):** questions, reports, results and reviews may name the model that wrote them (`ext.model`, §24.6), as in `1-hive` 1.2.0; `proto-hive` 1.1.0.
+- **Notes (A8):** the chief of staff, an operator or a coordinator may send a note to a task's owner (`task.noted`, §24.5), as in `1-hive` 1.3.0; `proto-hive` 1.2.0.
 - **Causes (A5):** the chief of staff cites the chat message a task came from (`cause.external`), the assignment cites the creation, the review cites the result it judges, and the close cites the passing review. This is practice, not a rule.
 
 Fixtures: `proto-hive/happy-path`.
@@ -1071,3 +1080,17 @@ A question, report, result or review may carry `ext.model`: the model that wrote
 - **Recorded, never used to decide.** No rule, state or condition reads it. It is the actor's report: a model gateway can check it after the fact, the record can't.
 - **Compatibility:** a client must send it only to a hive whose policy has `1-hive` 1.2.0 or `proto-hive` 1.1.0 or later; earlier profiles refuse it (`SCHEMA_INVALID`). A hive moves with `hive.policy_changed`.
 - **Fixtures:** `proto-hive/happy-path` carries it on a question, report, result and review and refuses an empty one; `1-hive/goal-happy-path` on a result; every fixture rebuilt for the new policy pin.
+
+### A8. A note to a task's owner; a health check that reads the database
+
+**Date:** 2026-12-09. **Changes:** §24.5 (one row and a paragraph), §25.2, §25.3, §27, §28; the `1-hive` profile 1.3.0 and the `proto-hive` profile 1.2.0 (new event `task.noted`, new effect `record_note`); and, as a clarification of the reference gateway's behavior, §18 (lost connection) and §19.3 (health). **Kind:** behavior change, additive: one new event type in the profiles; the core, existing events, logs and their fold states are unchanged.
+
+`task.noted` lets the chief of staff, an operator or a coordinator send a message (1 to 4000 characters, optionally with a pinned `context` document) to the agent working a task, in any state in which the task has an owner (`assigned`, `in_progress`, `blocked`, `in_review`, as for `task.nudged`), without changing its state. Found in the proto-hive, where the chief of staff had no way to tell a working agent something, so it cancelled tasks and re-filed them as `<id>-v2` to deliver a message: 22 of 26 cancellations, and 12% of task ids, losing each task's history and review counts.
+
+- **Who:** the classes that direct work. Not the supervisor, which has `task.nudged` for liveness; not workers or reviewers, which talk to the chief of staff through `task.blocked` and `task.escalated`.
+- **States:** a note needs someone to read it, so a task without an owner (`created`) or a terminal one is refused (`ILLEGAL_TRANSITION`). `in_review` is included: the owner is waiting for a verdict and may still have to act on it (rebase, add a test), and the failed-review path returns the task to the same owner.
+- **Fold:** `ext.notes` and `ext.last_note` {position, by, at}, set only by a note, so an existing log folds to the same state. The text is in the event, not the fold or the board.
+- **Delivery** is the owner's runtime's, as for nudges: it reads `task.noted` events on the tasks its actor owns (`hive events --type task.noted`).
+- **Compatibility:** the effect is new code, so a gateway must run `hiverecord` 1.6.0 or later before its hive pins a policy with these profiles; an older gateway refuses that `hive.policy_changed` (`POLICY_INVALID`, recorded) and nothing changes. A client must send `task.noted` only to a hive whose policy has `1-hive` 1.3.0 or `proto-hive` 1.2.0 or later; earlier profiles refuse it (`UNKNOWN_EVENT_TYPE`). A hive moves with `hive.policy_changed` to a policy pinned at `spec-v1.0-a8` (or a later tag): upgrade and restart the gateway first, then record the policy change with the operator's key (the deploy repositories' `deploy/apply-policy.sh`).
+- **Health and reconnection (clarification, §18, §19.3).** The reference gateway used one database connection for its lifetime, so a dropped connection made every write fail until a restart (27.5 hours on the proto-hive). Since `hiverecord` 1.6.0 it reconnects and retries an append once, and `GET /v1/health` reads the database and returns `503` when it can't. No event, rule or state changes.
+- **Fixtures:** new `1-hive/notes`; `proto-hive/happy-path` carries a note from the chief of staff citing a chat message (A5); every fixture rebuilt for the new policy pin.

@@ -1,7 +1,7 @@
 {
   "schema": "hive.profile/1",
   "name": "1-hive",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "extends": "core@1",
   "add_classes": ["chief_of_staff", "supervisor"],
   "add_rels": ["goal", "summary", "context", "diagnosis", "code", "base"],
@@ -28,6 +28,7 @@
     {"event": "proposal.rejected", "entity": "proposal", "classes": ["operator", "chief_of_staff", "coordinator"], "relation": null, "from": ["pending"], "to": "rejected", "refs": {"required": [], "allowed": []}, "conditions": ["approver_matches"], "effects": ["decide_proposal"]},
     {"event": "proposal.withdrawn", "entity": "proposal", "classes": "*", "relation": "proposer", "from": ["pending"], "to": "withdrawn", "refs": {"required": [], "allowed": []}, "conditions": [], "effects": ["decide_proposal"]},
     {"event": "task.nudged", "entity": "task", "classes": ["supervisor"], "relation": null, "from": ["assigned", "in_progress", "blocked", "in_review"], "to": "same", "refs": {"required": [], "allowed": ["diagnosis"]}, "conditions": [], "effects": ["count_nudge"]},
+    {"event": "task.noted", "entity": "task", "classes": ["chief_of_staff", "operator", "coordinator"], "relation": null, "from": ["assigned", "in_progress", "blocked", "in_review"], "to": "same", "refs": {"required": [], "allowed": ["context"]}, "conditions": [], "effects": ["record_note"]},
     {"event": "task.restarted", "entity": "task", "classes": ["supervisor"], "relation": null, "from": ["assigned", "in_progress", "blocked"], "to": "same", "refs": {"required": ["context"], "allowed": ["diagnosis"]}, "conditions": [], "effects": ["increment_attempt"]},
     {"event": "task.escalated", "entity": "task", "classes": ["supervisor", "chief_of_staff", "worker", "reviewer"], "relation": "owner", "from": "open", "to": "same", "refs": {"required": [], "allowed": ["diagnosis"]}, "conditions": [], "effects": ["open_escalation"]},
     {"event": "task.escalation_resolved", "entity": "task", "classes": ["chief_of_staff", "operator"], "relation": null, "from": "*", "to": "same", "refs": {"required": [], "allowed": []}, "conditions": ["is_escalated"], "effects": ["close_escalation"]}

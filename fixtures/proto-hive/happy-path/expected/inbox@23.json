@@ -4,9 +4,9 @@
     {
       "entity": "task",
       "id": "t1",
-      "key": "task_passed_not_closed:t1:22",
+      "key": "task_passed_not_closed:t1:23",
       "kind": "task_passed_not_closed",
-      "position": 22,
+      "position": 23,
       "title": "Build it"
     }
   ],
