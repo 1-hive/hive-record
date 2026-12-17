@@ -1,9 +1,9 @@
 The policy tree is the fixture repository's policy/ (fixtures/make-repo.sh), pinned as:
 {
-  "commit_oid": "sha1:759503613bdd16aa10429cca317df28056d63b1f",
-  "content_digest": "sha256:22e0e2b55bbee5214d2700699b26d9a6ba37565e1a57bf439b0160a8a41fcb49",
+  "commit_oid": "sha1:448ba145ab320e3ca6967dccc2ef3c4fd101aa10",
+  "content_digest": "sha256:401d1a2208c4614752ee227bb227c3d65906a3b4da239e1022531db5fa38326c",
   "kind": "tree",
-  "object_oid": "sha1:7463fac1a3eb7641f9647755f23e41ee4e96b756",
+  "object_oid": "sha1:16425dd7bdd454183c1c0023b0689f89cbc9858d",
   "path": "policy",
   "repository": "fixture",
   "version": 1

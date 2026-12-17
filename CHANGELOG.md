@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.7.0] — 2026-12-17
+
+Amendment A9 (SPEC §24.6, §28, Appendix D): `ext.cost` on `task.reported`, `task.result_posted` and `review.recorded` may carry `api` {tokens, usd_micros?}, the part of the cost billed per token through an API key rather than a subscription, in the `1-hive` profile 1.4.0 and the `proto-hive` profile 1.3.0. Recorded, never used to decide; the fold doesn't sum it. No code change; fixtures `proto-hive/happy-path` (carried, and two refusals) and `1-hive/goal-happy-path` (0 on a result); every fixture rebuilt for the new policy pin. Found in the proto-hive, where `usd_micros` was always a list price and the operators needed to watch the part really paid per token.
+
+**Rollout:** record `hive.policy_changed` to the policy pinned at `spec-v1.0-a9` (`deploy/apply-policy.sh` with `HIVE_RECORD_REF=v1.7.0`); no gateway restart is needed. Clients retry without `api` on `SCHEMA_INVALID`, so either order is safe.
+
 ## [1.6.0] — 2026-12-09
 
 Amendment A8 (SPEC §18, §19.3, §24.5, §25, §27, §28, Appendix D).

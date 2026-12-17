@@ -17,8 +17,8 @@
 {"http":201,"positions":[17],"status":"accepted"}
 {"http":201,"positions":[18],"status":"accepted"}
 {"http":201,"positions":[19],"status":"accepted"}
-{"http":201,"positions":[20],"status":"accepted"}
-{"http":201,"positions":[21],"status":"accepted"}
+{"code":"SCHEMA_INVALID","http":422,"positions":[20],"status":"refused"}
+{"code":"SCHEMA_INVALID","http":422,"positions":[21],"status":"refused"}
 {"http":201,"positions":[22],"status":"accepted"}
 {"http":201,"positions":[23],"status":"accepted"}
 {"http":201,"positions":[24],"status":"accepted"}
@@ -28,5 +28,7 @@
 {"http":201,"positions":[28],"status":"accepted"}
 {"http":201,"positions":[29],"status":"accepted"}
 {"http":201,"positions":[30],"status":"accepted"}
-{"http":201,"positions":[31,32],"status":"accepted"}
-{"http":201,"positions":[33],"status":"accepted"}
+{"http":201,"positions":[31],"status":"accepted"}
+{"http":201,"positions":[32],"status":"accepted"}
+{"http":201,"positions":[33,34],"status":"accepted"}
+{"http":201,"positions":[35],"status":"accepted"}
