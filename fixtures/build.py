@@ -660,7 +660,8 @@ def goal_happy_path(fx: FixtureRepo) -> Scenario:
     s.req("w1", "task.reported", task="t1", data={"kind": "checkpoint", "ext": {"cost": {"usd_micros": 150_000, "tokens": 12_000}}},
           refs=[("report", "report-1")])
     s.req("w1", "task.result_posted", task="t1", refs=[("result", "result-1")],
-          data={"ext": {"cost": {"usd_micros": 50_000, "tokens": 3_000, "wall_clock_seconds": 600},
+          data={"ext": {"cost": {"usd_micros": 50_000, "tokens": 3_000, "wall_clock_seconds": 600,
+                                 "api": {"tokens": 0}},                         # A9: none of it through an API key
                         "model": "claude-opus-5-5"}})                           # A7
     # an independent review task
     s.req("cos", "task.created", task="rt1", goal="g1",
@@ -765,8 +766,13 @@ def proto_happy_path(fx: FixtureRepo) -> Scenario:
           refs=[("question", "question-1")])
     s.req("cos", "task.answered", task="t1", data={"note": "Use v2"}, refs=[("answer", "answer-1")])
     s.req("w1", "task.unblocked", task="t1")
-    s.req("w1", "task.reported", task="t1", data={"kind": "checkpoint", "ext": {"cost": {"usd_micros": 150_000, "tokens": 12_000},
-          "model": "claude-opus-5-5"}}, refs=[("report", "report-1")])
+    # A9: the part of a cost billed through an API key; tokens required, no other field
+    s.req("w1", "task.reported", task="t1", data={"kind": "progress", "ext": {"cost": {"tokens": 1_000,
+          "api": {"usd_micros": 10_000}}}}, refs=[("report", "report-1")], expect="SCHEMA_INVALID")
+    s.req("w1", "task.reported", task="t1", data={"kind": "progress", "ext": {"cost": {"tokens": 1_000,
+          "api": {"tokens": 1_000, "account": "x"}}}}, refs=[("report", "report-1")], expect="SCHEMA_INVALID")
+    s.req("w1", "task.reported", task="t1", data={"kind": "checkpoint", "ext": {"cost": {"usd_micros": 150_000, "tokens": 12_000,
+          "api": {"tokens": 2_000, "usd_micros": 30_000}}, "model": "claude-opus-5-5"}}, refs=[("report", "report-1")])
     s.req("w1", "task.result_posted", task="t1", refs=[("result", "result-1")],
           data={"ext": {"cost": {"usd_micros": 50_000, "tokens": 3_000, "wall_clock_seconds": 600},
                         "model": "anthropic/claude-sonnet-5-5"}})

@@ -851,6 +851,7 @@ To re-verify an applied event, check that the event before it is a signed `propo
 | `task.answered`, `task.closed`, `review.assigned` | + class chief_of_staff |
 | `task.cancelled` | + class chief_of_staff |
 | `task.reported`, `task.result_posted`, `review.recorded` | ext: optional `cost` {usd_micros?, tokens?, wall_clock_seconds?}, the cost since the same actor's previous cost report on this task; + effect `add_cost` |
+| `task.reported`, `task.result_posted`, `review.recorded` | A9: `cost` may carry `api` {tokens, usd_micros?}: the part of it billed per token through an API key |
 | `task.result_posted` | A3: refs `code`, `base` allowed; + `code_matches_repos`; ancestry `base` → `code` (`CODE_BASE_INVALID`) |
 | `task.blocked`, `task.reported`, `task.result_posted`, `review.recorded` | A7: ext: optional `model` (1–100 characters), the model that wrote the event's content |
 | `project.closed` | + `project_has_no_open_goals` |
@@ -961,6 +962,7 @@ Normative only for hives that pin the `proto-hive` profile. Added for Ben Goertz
 - **Where the goal went:** into the order. An order under this profile states the task's goal, acceptance criteria and relevance line (Ben's *WorkOrder*: `goal`, `criteria_ref`, `remains_useless_if`). Cost is tracked per task (`ext.spent`); no budget is enforced.
 - **Models (A7):** questions, reports, results and reviews may name the model that wrote them (`ext.model`, §24.6), as in `1-hive` 1.2.0; `proto-hive` 1.1.0.
 - **Notes (A8):** the chief of staff, an operator or a coordinator may send a note to a task's owner (`task.noted`, §24.5), as in `1-hive` 1.3.0; `proto-hive` 1.2.0.
+- **API cost (A9):** a cost may say how much of it went through an API key (`cost.api`, §24.6), as in `1-hive` 1.4.0; `proto-hive` 1.3.0.
 - **Causes (A5):** the chief of staff cites the chat message a task came from (`cause.external`), the assignment cites the creation, the review cites the result it judges, and the close cites the passing review. This is practice, not a rule.
 
 Fixtures: `proto-hive/happy-path`.
@@ -1094,3 +1096,13 @@ A question, report, result or review may carry `ext.model`: the model that wrote
 - **Compatibility:** the effect is new code, so a gateway must run `hiverecord` 1.6.0 or later before its hive pins a policy with these profiles; an older gateway refuses that `hive.policy_changed` (`POLICY_INVALID`, recorded) and nothing changes. A client must send `task.noted` only to a hive whose policy has `1-hive` 1.3.0 or `proto-hive` 1.2.0 or later; earlier profiles refuse it (`UNKNOWN_EVENT_TYPE`). A hive moves with `hive.policy_changed` to a policy pinned at `spec-v1.0-a8` (or a later tag): upgrade and restart the gateway first, then record the policy change with the operator's key (the deploy repositories' `deploy/apply-policy.sh`).
 - **Health and reconnection (clarification, §18, §19.3).** The reference gateway used one database connection for its lifetime, so a dropped connection made every write fail until a restart (27.5 hours on the proto-hive). Since `hiverecord` 1.6.0 it reconnects and retries an append once, and `GET /v1/health` reads the database and returns `503` when it can't. No event, rule or state changes.
 - **Fixtures:** new `1-hive/notes`; `proto-hive/happy-path` carries a note from the chief of staff citing a chat message (A5); every fixture rebuilt for the new policy pin.
+
+### A9. The part of a cost billed through an API key
+
+**Date:** 2026-12-17. **Changes:** §24.6 (one row), §28; the `1-hive` profile 1.4.0 and the `proto-hive` profile 1.3.0 (ext schemas of `task.reported`, `task.result_posted`, `review.recorded`). **Kind:** behavior change, additive: one optional field inside `ext.cost`; the core, existing events, logs and their fold states are unchanged.
+
+A cost may carry `api` {`tokens`, `usd_micros`?}: the part of it billed per token through an API key, as opposed to a subscription (a Claude or ChatGPT plan, whose usage counts against the plan's limits and costs nothing more until it runs into paid extra usage). `tokens` is required and may be 0 (the actor knows none of the cost went through an API key); `usd_micros` is the API calls' price when every one of them carries one. An actor that can't tell how its calls were billed leaves `api` out. Found in the proto-hive, where every `usd_micros` was a list price (what the calls would have cost through the API), most of the work ran on subscriptions, and the operators needed to watch the part that is really paid per token.
+
+- **Recorded, never used to decide.** The fold doesn't add it up (`ext.spent` and a goal's `spent` are unchanged): a reader sums it from the events.
+- **Compatibility:** no code change. A client must send it only to a hive whose policy has `1-hive` 1.4.0 or `proto-hive` 1.3.0 or later; earlier profiles refuse the event (`SCHEMA_INVALID`), so a client that may meet one retries without `api`. A hive moves with `hive.policy_changed` to a policy pinned at `spec-v1.0-a9` (or a later tag), with the operator's key (the deploy repositories' `deploy/apply-policy.sh`).
+- **Fixtures:** `proto-hive/happy-path` carries it on a checkpoint and refuses one without `tokens` and one with another field; `1-hive/goal-happy-path` carries `api.tokens` 0 on a result; every fixture rebuilt for the new policy pin.

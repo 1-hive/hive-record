@@ -19,6 +19,24 @@
         "wall_clock_seconds": {
           "type": "integer",
           "minimum": 0
+        },
+        "api": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tokens"
+          ],
+          "description": "A9: the part of this cost billed per token through an API key, not a subscription. Absent when the actor can't tell; tokens 0 when none of it was.",
+          "properties": {
+            "tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "usd_micros": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         }
       }
     },
